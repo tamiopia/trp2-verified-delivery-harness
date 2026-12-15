@@ -180,7 +180,7 @@ export function decide(request, ctx = {}) {
       const approvalCall = {
         tool: 'teamchat_request_approval',
         args: {
-          channel: '#refund-approvals',
+          channel: 'refund-approvals',
           amount_cents: amount,
           order_id: order.order_id,
           summary: `${action} of ${$(amount)} for order ${order.order_id}: ${body.split('\n')[0]}`,
@@ -214,7 +214,7 @@ export function decide(request, ctx = {}) {
       `We are sorry this arrived faulty. Rule R3 covers defects for a year from delivery, so we will refund ` +
       `${$(amount)} in full to your original payment method, shipping included (Rules R3, R5).`);
     const calls = [
-      { tool: 'payments_refund', args: { order_id: order.order_id, amount_cents: amount } },
+      { tool: 'payments_refund', args: { order_id: order.order_id, amount_cents: amount, item: line.item } },
       ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
       ...noteAndStatus('solved'),
     ];
@@ -251,7 +251,7 @@ export function decide(request, ctx = {}) {
       `As a gift, we can offer store credit of ${$(amount)} to you as the recipient. ` +
       `That is the ${$(base)} paid, less the ${$(labelFee)} return label fee (Rules R8, R5).`);
     const calls = [
-      { tool: 'payments_credit', args: { order_id: order.order_id, amount_cents: amount } },
+      { tool: 'payments_credit', args: { order_id: order.order_id, amount_cents: amount, item: line.item } },
       ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
       ...noteAndStatus('solved'),
     ];
@@ -290,7 +290,7 @@ export function decide(request, ctx = {}) {
     const feeNote = labelFee > 0 ? ` It is the amount paid less the ${$(labelFee)} return label fee.` : ' The return label is free because this was our error.';
     const body = reply(`We have put store credit of ${$(amount)} on your account.${feeNote} (Rules R1, R5)`);
     const calls = [
-      { tool: 'payments_credit', args: { order_id: order.order_id, amount_cents: amount } },
+      { tool: 'payments_credit', args: { order_id: order.order_id, amount_cents: amount, item: line.item } },
       ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
       ...noteAndStatus('solved'),
     ];
@@ -318,7 +318,7 @@ export function decide(request, ctx = {}) {
   const body = reply(
     `We will refund ${$(amount)} to your original payment method.${feeNote}${kitNote} (${rules})`);
   const calls = [
-    { tool: 'payments_refund', args: { order_id: order.order_id, amount_cents: amount } },
+    { tool: 'payments_refund', args: { order_id: order.order_id, amount_cents: amount, item: line.item } },
     ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
     ...noteAndStatus('solved'),
   ];
