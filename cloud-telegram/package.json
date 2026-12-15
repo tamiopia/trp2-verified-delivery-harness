@@ -1,0 +1,14 @@
+{
+  "name": "tam-buff-telegram-bot",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Fast cloud Telegram bot for the TRP2 project. Long polling, typing indicator, topic buttons.",
+  "main": "index.mjs",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
