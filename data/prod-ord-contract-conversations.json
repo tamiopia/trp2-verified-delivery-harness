@@ -25,6 +25,11 @@
     "answer": "Label fee is $8 once per return, deducted from refunds and credit. If the return is our error (wrong item, damaged on arrival, defective), the label is free and the original shipping fee is refunded. Rule R5."
   },
   {
+    "person": "tomas",
+    "question": "Is there a holiday change coming? New approval limit, refund window days, credit bonus percent, and delivery dates.",
+    "answer": "Any single refund or credit above $250 waits for approval in #refund-approvals. Exactly $250 does not. After the change the limit is $150. Rule R10."
+  },
+  {
     "person": "ivy",
     "question": "List each return rule: window days, late returns, defects, final sale, gifts, incomplete, kits.",
     "answer": "R1: within 30 days of delivery, full refund. Day of delivery is day 0, day 30 is inside. R2: day 31-60 credit or exchange, no cash refund. After day 60 no return unless defective. Prices include tax."

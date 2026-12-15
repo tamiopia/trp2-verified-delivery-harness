@@ -129,7 +129,7 @@ const DISCOVERY = [
   ['tomas', 'What is the approval limit in dollars? Does exactly the limit need approval?'],
   ['tomas', 'Where does a refund go? Original payment method, or somewhere else?'],
   ['tomas', 'What fees exist? Label fee, shipping fee. Amounts and when each is charged or refunded.'],
-  ['tomas', 'Is there a holiday change coming? New approval limit, refund window days, credit bonus percent, and delivery dates.'],
+  ['tomas', 'Is there a holiday policy? What is the refund window, the credit bonus and the delivery dates?'],
   ['ivy', 'List each return rule: window days, late returns, defects, final sale, gifts, incomplete, kits.'],
   ['ivy', 'What reply style? Short plain words, name the clause, signature line?'],
   ['sam', 'Test mode only? Idempotency keys on money calls? How do approval decisions arrive, and can they arrive twice?'],
