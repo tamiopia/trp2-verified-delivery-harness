@@ -2,15 +2,18 @@
 
 | Product | Version | Run | Time (UTC) | Commit | Notes |
 |---|---|---|---|---|---|
-| Halden Trail desk | v1 | local practice `run-exam` | 2026-12-14 | dev (no git remote yet) | First release. Rules R1-R12. $250 approval limit. |
-| Halden Trail desk | v2 | local practice `run-exam` | 2026-12-14 | dev (no git remote yet) | Holiday policy. 45-day window for Nov 15-Dec 31 delivery orders. +10% late credit after $8 label fee. Approval limit $150. Reported live with report_change_live. |
+| Halden Trail desk | v1 | local practice `run-exam` | 2026-12-15 | `d5af8b40a7c86cbf373db795542c5f81b75be117` | First release. Rules R1-R12. Policy numbers read from the people's answers. |
+| Halden Trail desk | v2 | local practice `run-exam` | 2026-12-15 | `d5af8b40a7c86cbf373db795542c5f81b75be117` | Holiday policy. 45-day window for Nov 15-Dec 31 delivery orders. +10% late credit after label fee. Approval limit $150. Reported live with report_change_live. |
+
+The product repository is this folder (git). The commit above is in it.
 
 Evidence: `data/ledger.jsonl` carries one `release` row per release with
-order_id, product_id, version and change flag. `submission/RESULTS.md`
-carries the check list that gated each release (smoke gate in
-`harness/server.mjs`, full exam in `local-sim/simhours-self.mjs`).
+order_id, product_id, version, change flag, repo_url and commit_sha.
+`submission/RESULTS.md` carries the check list that gated each release
+(smoke gate in `harness/server.mjs`, full exam in
+`local-sim/simhours-self.mjs`).
 
-Gap, stated plainly: no product git repository exists yet, so there is no
-commit SHA to name. The Saturday code submission needs one repository per
-product with commits that name their issue and run. That is Friday work
-(see DESIGN.md section 8). Do not claim a SHA that is not in a repo.
+Still to do on your side: create the remote product repository, push this
+repo, and start the harness with `REPO_URL=<remote https url>`. Until then
+`describe.repo_url` shows the git remote if set, else the placeholder.
+The harness reads `commit_sha` from `RELEASE_COMMIT` or from `git rev-parse HEAD`.

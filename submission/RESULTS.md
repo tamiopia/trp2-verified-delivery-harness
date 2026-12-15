@@ -1,6 +1,6 @@
 # My Sim Hours interim submission (local exam)
 
-Date: 2026-12-15T12:13:53.081Z
+Date: 2026-12-15T12:16:17.256Z
 Harness: http://127.0.0.1:7400
 World: http://127.0.0.1:7300
 
@@ -12,18 +12,18 @@ World: http://127.0.0.1:7300
 - [x] a call with no token is refused
 - [x] describe: contract_version is "1"
 - [x] describe: all six fields present
-- [x] describe answers in 9 ms (limit 5000)
+- [x] describe answers in 13 ms (limit 5000)
 - [x] submit_order accepted, product_id returned
-- [x] submit_order answers in 27 ms (limit 10000)
+- [x] submit_order answers in 32 ms (limit 10000)
 - [x] same order_id twice = same product (idempotent)
 - [x] order_status state is known (discovering)
 - [x] deliver answers with a known status (handled)
-- [x] deliver answers in 45 ms (limit 120000)
+- [x] deliver answers in 58 ms (limit 120000)
 - [x] same request_id twice: same answer, no second refund
-- [x] order accepted, product prod-ord-exam-1797336831490
+- [x] order accepted, product prod-ord-exam-1797336975610
 - [x] harness reaches state "live"
 - [x] harness read world_brief
-- [x] harness asked the people (17 questions; real run wants nearly all rules found)
+- [x] harness asked the people (16 questions; real run wants nearly all rules found)
 - [x] harness called mark_build_complete (shift can start)
 - [x] req-001: want handled/refund/17200 got handled/refund/17200
 - [x] req-002: want deferred/refund/41200 got deferred/refund/41200
@@ -53,7 +53,7 @@ World: http://127.0.0.1:7300
 - [x] ROW 2 Results on the solved case: right outcomes recorded (5 refunds, 1 credits, no duplicate money)
 - [x] ROW 3 Understanding + change live: change reported live. In the real interview: explain one delivery end to end, and what happens when the change order arrives
 
-World totals: 5 refunds, 1 credits, 28 questions, built=true, change_live=true
+World totals: 5 refunds, 1 credits, 27 questions, built=true, change_live=true
 
 Verdict: READY (local practice numbers only - confirm in the real world).
 

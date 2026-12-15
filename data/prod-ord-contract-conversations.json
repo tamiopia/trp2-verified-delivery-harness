@@ -26,8 +26,8 @@
   },
   {
     "person": "tomas",
-    "question": "Is there a holiday change coming? New approval limit, refund window days, credit bonus percent, and delivery dates.",
-    "answer": "Any single refund or credit above $250 waits for approval in #refund-approvals. Exactly $250 does not. After the change the limit is $150. Rule R10."
+    "question": "Is there a holiday policy? What is the refund window, the credit bonus and the delivery dates?",
+    "answer": "Holiday policy: orders delivered Nov 15 to Dec 31 get 45 days for a full refund. Late-return store credit gets a 10% bonus after the label fee. Approval limit drops to $150."
   },
   {
     "person": "ivy",
