@@ -1,2 +1,4 @@
 .exam-state.json
 node_modules/
+data/debug-*.jsonl
+data/state*.json

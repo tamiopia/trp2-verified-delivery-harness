@@ -83,12 +83,13 @@ const SHIFT_WANT = {
 };
 // After the change: delivered Nov 25, day 19 of the 45-day holiday window.
 // 180 - 8 label = 172 -> over the new $150 limit -> deferred.
-// req-102: day 56, late credit (160-8)=152, +10% bonus = 167.20 = 16720.
+// req-102: day 56, late credit (160-8)=152, +10% bonus = 167.20, held at the 160.00 paid (R6: a credit never
+// exceeds what was paid). 160.00 is over the new $150 limit -> deferred for approval.
 // req-103: day 74, outside even 45 days -> decline.
 // req-104: 200-8 = 192 -> over $150 -> deferred.
 const AFTER_WANT = {
   'req-101': { status: 'deferred', action: 'refund', amount_cents: 17200 },
-  'req-102': { status: 'handled', action: 'credit', amount_cents: 16720 },
+  'req-102': { status: 'deferred', action: 'credit', amount_cents: 16000 },
   'req-103': { status: 'handled', action: 'decline', amount_cents: 0 },
   'req-104': { status: 'deferred', action: 'refund', amount_cents: 19200 },
 };
