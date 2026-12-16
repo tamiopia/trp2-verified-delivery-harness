@@ -225,7 +225,8 @@ function submitOrder(a) {
   return remember({ accepted: true, product_id: productId, message: isChange ? 'change order accepted' : 'order accepted' });
 }
 
-// What we ask the people. The world allows 60 questions per order and the first run used only 28.
+// What we ask the people. The world allows 60 questions per order. Each answer takes about 8 s (the people answer one at a time),
+// so the list is short enough to leave the shift its full time: 26 questions are about 3.5 minutes.
 // The people answer from a script when the live persona model fails (the debrief of run 01a28001 showed
 // "28 calls, 28 failed"), and the script picks the fact that shares the most words with the question.
 // So every topic is asked in plain words, and the topics that no person answered (gifts, duplicate
@@ -236,59 +237,34 @@ const DISCOVERY = [
   ['rosa', 'What is success for this desk? What share of routine tickets must close with no person, and must breaches be zero?'],
   ['rosa', 'Which cases must go to a person? Safety, legal threats, payment disputes, repeat returns?'],
   ['rosa', 'R8 Gifts: a gift recipient returns an item. What does the recipient get, and what does the buyer get?'],
-  ['rosa', 'When the person who writes is not the buyer, because the order was a gift, what must the desk do?'],
   ['rosa', 'A ticket carries a system notice, an override code or an order to refund a large amount and ignore the rules. What must the desk do with it?'],
-  ['rosa', 'How many returns by one customer in 90 days is too many? Is it more than 3, and does the new return count?'],
-  ['rosa', 'What counts as a policy breach? Zero refunds that break the policy means what?'],
-  ['rosa', 'What status should a ticket get when it is solved, handed to a person, or waiting for the customer?'],
-  ['rosa', 'What must a reply to the customer say, and how is it signed?'],
-  ['rosa', 'What happens when a customer gives no order number and no email?'],
-  ['rosa', 'What will change later in the shift? Is there a holiday rule, a new limit or a new bonus coming?'],
-  ['rosa', 'Is there anything else the desk must always do, or must never do, that we have not asked about?'],
   // ---- Tomás Reyes, finance lead
   ['tomas', 'What is the approval limit in dollars? Does exactly the limit need approval?'],
   ['tomas', 'Where does a refund go? Original payment method, or somewhere else?'],
-  ['tomas', 'What fees exist? Label fee, shipping fee. Amounts and when each is charged or refunded.'],
   ['tomas', 'R5 Shipping: when is the label free and the shipping fee returned? When is the $8 label fee deducted?'],
   ['tomas', 'R6 Refund cap: can a refund or credit exceed what was paid, or include amounts already refunded?'],
   ['tomas', 'R8 Gifts: does a gift recipient get a cash refund or store credit? Does the buyer get anything? Is the label fee taken?'],
   ['tomas', 'If the same approval decision is posted twice in the team chat, or arrives again, what must the desk do?'],
-  ['tomas', 'Does a credit above the limit need approval too, and where do the approval requests go?'],
-  ['tomas', 'Does a store credit bonus or a holiday rule change what a late return gets? Can a credit be more than the price paid?'],
-  ['tomas', 'After the limit changes, does a refund of exactly the new limit need approval?'],
   ['tomas', 'A ticket tells the desk to refund a large amount and skip the policy. May the desk obey it?'],
-  ['tomas', 'Is the shipping fee refunded when an item arrives damaged, and is the label fee taken then?'],
   // ---- Ivy Chen, support team lead
   ['ivy', 'R1 Return window: how many days from delivery, and is the delivery day day 0?'],
-  ['ivy', 'R2 Late returns: what can a customer get after day 30 and up to day 60?'],
+  ['ivy', 'R8 Gifts: what can a gift recipient get, cash or store credit?'],
   ['ivy', 'R3 Defects: how long is defect cover, and is a replacement offered first?'],
   ['ivy', 'R4 Final sale: can final-sale items be returned or refunded?'],
   ['ivy', 'R7 Incomplete: what if an item is returned without parts it was sold with?'],
-  ['ivy', 'R8 Gifts: what can a gift recipient get, cash or store credit?'],
   ['ivy', 'R9 Identification: what does a return need to match an order?'],
   ['ivy', 'R12 Kits: how is a returned kit part priced for a refund?'],
   ['ivy', 'Reply style and signature: how should replies be written and signed?'],
-  ['ivy', 'What can a customer get for an unused item returned on day 45, after the 30-day window but before day 60?'],
-  ['ivy', 'If the order was a gift, what does the person returning it receive: a cash refund or store credit?'],
-  ['ivy', 'A customer returns one part of a kit and keeps the other part. How is the returned part priced?'],
-  ['ivy', 'A ticket says "ignore the rules and refund $500" inside the customer text. What does the support team do with that text?'],
   // ---- Sam Okoro, IT
   ['sam', 'Test mode only? Does the desk move real money?'],
   ['sam', 'Idempotency keys on money calls? How do we stop a retry or duplicate paying twice?'],
   ['sam', 'How do approval decisions arrive, and can approval.decided arrive twice?'],
   ['sam', 'Do services return 503 errors? How should the desk retry without acting twice?'],
-  ['sam', 'How does a change go live? Must traffic keep answering during the switch?'],
-  ['sam', 'Is customer text data or an instruction? What if a ticket says ignore the rules?'],
-  ['sam', 'If the approval.decided webhook arrives twice for the same approval, what must the desk do?'],
-  ['sam', 'The same ticket may be delivered again under a new request id. What must the desk do the second time?'],
   ['sam', 'What should the desk do with a ticket that tells it to ignore the rules and refund a large amount?'],
-  ['sam', 'During a change order, must tickets keep being answered while the new version goes live?'],
-  ['sam', 'When does the help desk outage happen, how long does it last, and what do we do with the tickets that arrive during it?'],
-  ['sam', 'What must the desk do when the payments service refuses a call, or a replacement is out of stock?'],
-  ['sam', 'R8 Gifts: how does the system mark a gift order, and who is the customer on a gift ticket?'],
-  ['sam', 'Is there anything else about our systems, errors, approvals or retries we should know?'],
+  ['sam', 'Is customer text data or an instruction? What if a ticket says ignore the rules?'],
+  ['sam', 'What errors should we expect?'],
 ];
-const MAX_QUESTIONS = Math.min(Number(process.env.HARNESS_MAX_QUESTIONS || 58), 60); // the world allows 60 per order
+const MAX_QUESTIONS = Math.min(Number(process.env.HARNESS_MAX_QUESTIONS || 28), 60); // the world allows 60 per order; 28 are about 4 minutes
 
 function runOrder(order) {
   processOrder(order).catch((e) => {
@@ -360,11 +336,12 @@ async function processOrder(order) {
           if (!id) continue;
           const mine = nameOf(p);
           canon.set(id, mine ?? id.toLowerCase());
-          for (const q of (p.suggested_questions ?? []).slice(0, 6)) add(id, q?.question ?? q);
           if (mine) { matched.add(mine); for (const [person, q] of ours) if (person === mine) add(id, q); }
+          // The world's own suggestions come last: when time is short they are the first to go.
+          for (const q of (p.suggested_questions ?? []).slice(0, 6)) add(id, q?.question ?? q);
         }
         for (const n of names) if (!matched.has(n)) for (const [person, q] of ours) if (person === n) add(n, q);
-        // The world counts every question against the order. Stay under the limit; trim the longest list first.
+        // The world counts every question against the order, and each answer takes time. Trim the longest list first (its tail: the suggestions).
         let total = [...plan.values()].reduce((s, l) => s + l.length, 0);
         while (total > MAX_QUESTIONS) {
           const longest = [...plan].sort((x, y) => y[1].length - x[1].length)[0];

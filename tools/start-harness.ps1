@@ -1,11 +1,11 @@
-# Starts a NEW live harness beside the old one (blue-green swap) and checks that it works.
-# The old harness is not touched. Stop it only after this script says the new one polls the relay.
+# Starts a NEW live harness beside the old one (blue-green swap), checks that it polls the relay, and only then
+# stops the old harness (the one that listens on -OldPort). Do not run it while a Sim Hours run is open.
 #
 #   powershell -ExecutionPolicy Bypass -File tools\start-harness.ps1            (new harness on port 7400)
 #   powershell -ExecutionPolicy Bypass -File tools\start-harness.ps1 -Port 7401
 #
 # The Sim Hours relay key is typed into a hidden prompt. It is never written to a file, a command line or a log.
-param([int]$Port = 7400)
+param([int]$Port = 7400, [int]$OldPort = 7401)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
@@ -45,5 +45,13 @@ for ($i = 0; $i -lt 40 -and -not $ok; $i++) {
   Start-Sleep -Seconds 2
   if (Test-Path $out) { $ok = [bool](Select-String -Path $out -Pattern 'alive: poll ok' -Quiet) }
 }
-if ($ok) { Write-Host "OK: the new harness (PID $($p.Id), port $Port) polls the relay. Tell Claude: the new harness is up." }
-else { Write-Host "WARNING: no 'alive: poll ok' in the log yet. Wait a minute and look at: $out" }
+if (-not $ok) { Write-Host "WARNING: no 'alive: poll ok' in the log yet. The old harness was NOT stopped. Wait a minute and look at: $out"; exit 1 }
+Write-Host "OK: the new harness (PID $($p.Id), port $Port) polls the relay."
+$old = Get-NetTCPConnection -State Listen -LocalPort $OldPort -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($old -and $old.OwningProcess -ne $p.Id) {
+  Stop-Process -Id $old.OwningProcess -Force
+  Write-Host "Stopped the old harness (PID $($old.OwningProcess), port $OldPort)."
+  Start-Sleep -Seconds 12
+  try { $h = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/health" -TimeoutSec 3; Write-Host "New harness after the swap: version $($h.version), queued $($h.queued), pending $($h.pending)." } catch { Write-Host 'WARNING: the new harness did not answer /health after the swap.'; exit 1 }
+}
+Write-Host 'DONE. You can start the Sim Hours run now. Tell Claude: the new harness is up.'
