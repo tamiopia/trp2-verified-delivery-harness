@@ -5,6 +5,7 @@
   "description": "Local practice kit for TRP2 Week 2: a fake Sim Hours world and a Factory contract v1 front door.",
   "scripts": {
     "world": "node local-sim/world.mjs",
+    "world:real": "node local-sim/world-real.mjs",
     "harness": "node harness/server.mjs",
     "probe": "node local-sim/simhours.mjs probe",
     "run": "node local-sim/simhours.mjs run",

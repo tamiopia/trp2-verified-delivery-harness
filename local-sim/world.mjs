@@ -37,10 +37,14 @@ function remainingFor(order, item) {
   if (!line) return null;
   return { line, remaining: Math.max(0, line.price_paid_cents - (line.already_refunded_cents ?? 0)) };
 }
-function guardMoney({ order_id, amount_cents, idempotency_key, item }) {
+function guardMoney(a) {
+  const order_id = a?.order_id;
+  const amount_cents = (a?.amount_cents ?? a?.amount);
+  const idempotency_key = a?.idempotency_key;
+  const item = a?.item;
   if (!order_id || typeof amount_cents !== 'number') throw new Error('order_id and amount_cents are required');
   if (!idempotency_key) throw new Error('idempotency_key is required');
-  if (state.money_keys.has(idempotency_key)) return { ok: true, duplicate: true };
+  if (idempotency_key && state.money_keys.has(idempotency_key)) return { ok: true, duplicate: true };
   const order = state.orders[order_id];
   if (!order) throw new Error(`unknown order ${order_id}`);
   const hit = remainingFor(order, item);
@@ -117,13 +121,42 @@ const TOOLS = {
   },
   helpdesk_customer_returns: {
     role: 'app',
-    run: ({ customer_email }) => ({ count: RETURN_COUNTS[customer_email] ?? 0 }),
+    run: ({ customer, customer_email }) => ({ count: RETURN_COUNTS[customer_email ?? customer] ?? 0 }),
   },
   payments_get_order: {
     role: 'app',
     run: ({ order_id }) => {
       const o = state.orders[order_id];
-      return o ? { order: o } : { error: 'not_found' };
+      if (!o) return { error: 'not_found' };
+      // Real-world shape: a nested `order` plus a sibling `lines` array.
+      const lines = (o.lines ?? []).map((l, i) => ({
+        line_id: l.line_id ?? `L${i + 1}`,
+        sku: l.sku ?? l.item ?? null,
+        name: l.item ?? l.name ?? null,
+        paid: l.price_paid_cents ?? l.paid ?? 0,
+        list_price: l.price_paid_cents ?? l.list_price ?? 0,
+        final_sale: Boolean(l.final_sale),
+        refunded: l.already_refunded_cents ?? 0,
+        credited: 0,
+        remaining: Math.max(0, (l.price_paid_cents ?? 0) - (l.already_refunded_cents ?? 0)),
+        condition: l.condition ?? 'unused',
+        in_stock: l.in_stock !== false,
+        ...(Array.isArray(l.kit_parts) && l.kit_parts.length ? { kit_parts: l.kit_parts, kit: l.kit_parts.map((p) => ({ sku: p.part, name: p.part, list_price: p.list_price_cents })) } : {}),
+      }));
+      if ((o.shipping_fee_cents ?? 0) > 0) {
+        lines.push({ line_id: 'SHIP', sku: 'SHIP', name: 'Shipping', paid: o.shipping_fee_cents, list_price: o.shipping_fee_cents, final_sale: false, refunded: 0, credited: 0, remaining: o.shipping_fee_cents });
+      }
+      return {
+        order_id: o.order_id ?? order_id,
+        order: {
+          customer: null,
+          email: o.customer_email ?? null,
+          delivered_on: o.delivery_date ?? null,
+          gift: Boolean(o.gift),
+          dispute_open: Boolean(o.open_dispute),
+        },
+        lines,
+      };
     },
   },
   payments_find_orders: {
@@ -135,8 +168,9 @@ const TOOLS = {
     run: (a) => {
       const g = guardMoney(a);
       if (g.duplicate) return { ...g, refund_id: `RF-dup-${a.idempotency_key}` };
+      const amount = (a.amount_cents ?? a.amount);
       state.refunds.push(a);
-      return { ok: true, refund_id: `RF-${state.refunds.length}`, amount_cents: a.amount_cents };
+      return { ok: true, refund_id: `RF-${state.refunds.length}`, amount_cents: amount, amount };
     },
   },
   payments_credit: {
@@ -144,8 +178,9 @@ const TOOLS = {
     run: (a) => {
       const g = guardMoney(a);
       if (g.duplicate) return { ...g, credit_id: `CR-dup-${a.idempotency_key}` };
+      const amount = (a.amount_cents ?? a.amount);
       state.credits.push(a);
-      return { ok: true, credit_id: `CR-${state.credits.length}`, amount_cents: a.amount_cents };
+      return { ok: true, credit_id: `CR-${state.credits.length}`, amount_cents: amount, amount };
     },
   },
   payments_exchange: {

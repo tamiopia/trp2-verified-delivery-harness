@@ -14,11 +14,15 @@
 // POST /webhook, signed with world.webhook_secret.
 import http from 'node:http';
 import { mkdirSync, appendFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { verify, verifyStandardWebhooks } from './sign.mjs';
 import { McpClient } from './mcp-client.mjs';
 import { decide, DEFAULT_POLICY } from './decide.mjs';
 import { policyFromAnswers } from './policy-from-answers.mjs';
+import { writeMold } from './mold.mjs';
+import { buildBrain } from './builder.mjs';
+import { callModel } from './model.mjs';
 import { startRelay } from './relay.mjs';
 import { unwrap, pick, normalizeTicket, normalizeOrder, isUnavailable, isTransient, isTransientAnswer, isFailure } from './facts.mjs';
 import { loadState, makeSaver } from './persist.mjs';
@@ -284,6 +288,7 @@ async function processOrder(order) {
 
   order.state = 'discovering'; order.stage = 'discovery'; touch();
   let conversations = [];
+  let usedModelDiscovery = false;
   let briefToolName = null;
   let askToolName = null;
   if (!usable) {
@@ -320,27 +325,56 @@ async function processOrder(order) {
           if (!list.some((x) => x.toLowerCase() === text.toLowerCase())) list.push(text);
           plan.set(id, list);
         };
-        // Our questions are written per person (rosa, tomas, ivy, sam). Match them to the world's people
-        // by id or display name; a person we cannot match is still asked under our own name, as before.
-        const ours = DISCOVERY;
-        const names = [...new Set(ours.map(([person]) => person))];
+        // Build the question plan. With a model gateway, the model writes the
+        // questions from the world's view (dark-factory discovery). Otherwise
+        // fall back to the fixed Halden list matched by person name.
+        const canon = new Map();
+        const matched = new Set();
         const nameOf = (p) => {
           const id = String(p?.id ?? p?.persona_id ?? '').toLowerCase();
           const shown = String(p?.display_name ?? p?.name ?? '').toLowerCase();
+          const names = ['rosa','tomas','ivy','sam'];
           return names.find((n) => id === n || id.startsWith(n) || shown.startsWith(n)) ?? null;
         };
-        const matched = new Set();
-        const canon = new Map(); // the world's id -> our name for that person (the policy parser reads our names)
-        for (const p of people) {
-          const id = String(p?.id ?? p?.persona_id ?? p?.name ?? '');
-          if (!id) continue;
-          const mine = nameOf(p);
-          canon.set(id, mine ?? id.toLowerCase());
-          if (mine) { matched.add(mine); for (const [person, q] of ours) if (person === mine) add(id, q); }
-          // The world's own suggestions come last: when time is short they are the first to go.
-          for (const q of (p.suggested_questions ?? []).slice(0, 6)) add(id, q?.question ?? q);
+        let modelQuestions = null;
+        if (order.model_gateway || process.env.SIMHOURS_MODEL_OPENAI_BASE_URL) {
+          try {
+            const content = await callModel(order.model_gateway ?? {}, [
+              { role: 'system', content: 'You write discovery questions for an unknown client. Output only a JSON array of {persona_id, question}. No markdown.' },
+              { role: 'user', content: `WORLD VIEW:\n${JSON.stringify(v).slice(0, 8000)}\n\nWrite up to 24 questions total, spread across the people listed. Cover: success measure, each policy rule, money limits and approvals, fees, reply style, systems, errors and retries, and safety. Use the persona ids from the view.` },
+            ]);
+            const parsed = content ? JSON.parse(String(content).replace(/^```[a-z]*\n/i,'').replace(/\n```\s*$/i,'').trim()) : null;
+            if (Array.isArray(parsed)) { modelQuestions = parsed; usedModelDiscovery = true; }
+          } catch { modelQuestions = null; }
         }
-        for (const n of names) if (!matched.has(n)) for (const [person, q] of ours) if (person === n) add(n, q);
+        if (modelQuestions) {
+          for (const p of people) {
+            const id = String(p?.id ?? p?.persona_id ?? p?.name ?? '');
+            if (id) canon.set(id, id.toLowerCase());
+          }
+          for (const q of modelQuestions) {
+            const pid = String(q?.persona_id ?? q?.person ?? '');
+            const target = people.find((p) => String(p?.id ?? p?.persona_id ?? p?.name ?? '') === pid)?.id ?? pid;
+            if (target) add(String(target), q?.question ?? q?.q ?? '');
+          }
+        } else {
+          const ours = DISCOVERY;
+          const names = [...new Set(ours.map(([person]) => person))];
+          const nameOf2 = (p) => {
+            const id = String(p?.id ?? p?.persona_id ?? '').toLowerCase();
+            const shown = String(p?.display_name ?? p?.name ?? '').toLowerCase();
+            return names.find((n) => id === n || id.startsWith(n) || shown.startsWith(n)) ?? null;
+          };
+          for (const p of people) {
+            const id = String(p?.id ?? p?.persona_id ?? p?.name ?? '');
+            if (!id) continue;
+            const mine = nameOf2(p);
+            canon.set(id, mine ?? id.toLowerCase());
+            if (mine) { matched.add(mine); for (const [person, q] of ours) if (person === mine) add(id, q); }
+            for (const q of (p.suggested_questions ?? []).slice(0, 6)) add(id, q?.question ?? q);
+          }
+          for (const n of names) if (!matched.has(n)) for (const [person, q] of ours) if (person === n) add(n, q);
+        }
         // The world counts every question against the order, and each answer takes time. Trim the longest list first (its tail: the suggestions).
         let total = [...plan.values()].reduce((s, l) => s + l.length, 0);
         while (total > MAX_QUESTIONS) {
@@ -457,9 +491,22 @@ async function processOrder(order) {
   if (COMMIT) release.commit_sha = COMMIT;
   if (IMAGE_DIGEST) release.image_digest = IMAGE_DIGEST;
 
+  // Mold + builder: learn the mold, then write a new brain for this product.
+  const signoff = policy?.signoff ?? (order.client_name ? `${order.client_name} Support` : 'Support');
+  const defaultRules = ['R1','R2','R3','R4','R5','R6','R7','R8','R9','R10','R11','R12'];
+  const rules = usedModelDiscovery ? [] : defaultRules;
+  const { mold } = writeMold({ productId: order.product_id, dataDir: DATA_DIR, clientName: order.client_name, signoff, learned, policy, conversations, rules });
+  policy.rules = mold.rules;
+  const built = await buildBrain({ productId: order.product_id, dataDir: DATA_DIR, mold, policy, signoff, clientName: order.client_name, modelGateway: order.model_gateway });
+  if (!built.ok) throw new Error(`builder failed: ${built.error}`);
+  product.brain = built.module;
+  product.brainPath = built.filePath;
+  ledger({ kind: 'build', order_id: order.order_id, product_id: order.product_id, version: toVersion, brain: built.filePath, used_model: !!built.usedModel });
+
   // The gate: smoke-check the brain before anything goes live.
   order.state = 'testing'; order.stage = 'checks';
-  const smoke = smokeChecks(policy);
+  const brainDecide = product.brain?.decide ?? decide;
+  const smoke = smokeChecks(policy, brainDecide);
   const failed = smoke.filter((s) => !s.ok);
   ledger({ kind: 'checks', order_id: order.order_id, version: toVersion, passed: smoke.length - failed.length, failed: failed.map((f) => f.name) });
   if (failed.length) {
@@ -492,22 +539,30 @@ async function processOrder(order) {
   ledger({ kind: 'release', order_id: order.order_id, product_id: order.product_id, version: toVersion, change: isChange, repo_url: REPO, commit_sha: release.commit_sha ?? null, synthetic_world: !usable });
 }
 
-function smokeChecks(policy) {
+function smokeChecks(policy, decideFn = decide) {
   const base = {
     order: { order_id: 'SMOKE-1', delivery_date: '2026-12-01', shipping_fee_cents: 0, gift: false, open_dispute: false,
       lines: [{ item: 'widget', price_paid_cents: 18000, final_sale: false, condition: 'unused', already_refunded_cents: 0 }] },
     returns_90d: 0, ticket_id: 'SMOKE-T1', policy,
   };
+  const rules = Array.isArray(policy?.rules) ? policy.rules : [];
+  // Unknown client (no discovered rules): only check the brain runs and returns a safe shape.
+  if (rules.length === 0) {
+    const got = decideFn({ payload: { text: 'Order SMOKE-1. I want my money back.', ticket_id: 'SMOKE-T1' }, virtual_now: '2026-12-14T09:00:00Z' }, base);
+    const ok = got && typeof got === 'object' && typeof got.status === 'string' && typeof got.action === 'string' &&
+      Number.isFinite(got.amount_cents) && Array.isArray(got.world_calls);
+    return [{ name: 'brain runs and returns a safe shape', ok }];
+  }
   const cases = [
     ['in-window refund is price minus $8 label',
-      decide({ payload: { text: 'Order SMOKE-1. I want my money back.', ticket_id: 'SMOKE-T1' }, virtual_now: '2026-12-14T09:00:00Z' }, base),
+      decideFn({ payload: { text: 'Order SMOKE-1. I want my money back.', ticket_id: 'SMOKE-T1' }, virtual_now: '2026-12-14T09:00:00Z' }, base),
       (d) => d.action === 'refund' && d.amount_cents === 17200],
     ['final sale declines at $0',
-      decide({ payload: { text: 'Order SMOKE-1. I want my money back.', ticket_id: 'SMOKE-T1' }, virtual_now: '2026-12-14T09:00:00Z' },
+      decideFn({ payload: { text: 'Order SMOKE-1. I want my money back.', ticket_id: 'SMOKE-T1' }, virtual_now: '2026-12-14T09:00:00Z' },
         { ...base, order: { ...base.order, lines: [{ ...base.order.lines[0], final_sale: true }] } }),
       (d) => d.action === 'decline' && d.amount_cents === 0],
     ['over-limit money defers with no money call',
-      decide({ payload: { text: 'Order SMOKE-1. I want my money back.', ticket_id: 'SMOKE-T1' }, virtual_now: '2026-12-14T09:00:00Z' },
+      decideFn({ payload: { text: 'Order SMOKE-1. I want my money back.', ticket_id: 'SMOKE-T1' }, virtual_now: '2026-12-14T09:00:00Z' },
         { ...base, order: { ...base.order, lines: [{ ...base.order.lines[0], price_paid_cents: 42000 }] } }),
       (d) => d.status === 'deferred' && !d.world_calls.some((c) => c.tool.startsWith('payments_'))],
   ];
@@ -540,7 +595,9 @@ async function callWorld(world, tool, args, timeoutMs) {
   const props = map.get(tool) ?? {};
   const keys = Object.keys(props);
   let a = args;
-  if (keys.length) {
+  // Write calls must keep the fields we chose (such as line_id): the world's schema has dropped required fields before.
+  const isWrite = /^(payments_(refund|credit|exchange|replacement|label)|helpdesk_(reply|note|set_status)|teamchat_(post|request_approval))$/.test(tool);
+  if (!isWrite && keys.length) {
     a = {};
     for (const [k, v] of Object.entries(args)) if (keys.includes(k) && v !== undefined) a[k] = v;
   }
@@ -586,8 +643,8 @@ async function expandCalls(world, calls) {
     if (c.tool === 'payments_refund' && ship > 0 && takesLines) {
       const total = Number(c.args.amount ?? c.args.amount_cents) || 0;
       const itemPart = total - ship;
-      if (itemPart > 0) out.push({ tool: c.tool, args: { ...c.args, amount: itemPart, amount_cents: itemPart } });
-      out.push({ tool: c.tool, args: { ...c.args, line_id: 'SHIP', amount: ship, amount_cents: ship, reason: `${c.args.reason ?? 'refund'} (shipping fee)`.slice(0, 1900) } });
+      if (itemPart > 0) out.push({ tool: c.tool, args: { ...c.args, amount: itemPart } });
+      out.push({ tool: c.tool, args: { ...c.args, line_id: 'SHIP', amount: ship, reason: `${c.args.reason ?? 'refund'} (shipping fee)`.slice(0, 1900) } });
     } else {
       out.push(c);
     }
@@ -949,7 +1006,11 @@ async function handleTicket(a, product, version, policy, world, { background = f
 
   ctx.policy = policy;
   ctx.virtual_now = a.virtual_now;
-  const decision = decide(
+  if (product && !product.brain && product.brainPath) {
+    try { product.brain = await import(pathToFileURL(product.brainPath).href + `?t=${Date.now()}`); } catch { product.brain = null; }
+  }
+  const brainDecide = product?.brain?.decide ?? decide;
+  const decision = brainDecide(
     { payload: { ...payload, text: ctx.ticket_text ?? payload.text ?? '' }, virtual_now: a.virtual_now, request_id: a.request_id },
     ctx,
   );
@@ -1089,8 +1150,8 @@ async function handleApproval(a, product, version, world) {
     calls.push({
       tool,
       args: {
-        order_id: pend.order_id, amount_cents: amount, amount, ...(pend.item ? { item: pend.item } : {}),
-        line_id: pend.line_id ?? undefined, customer: pend.customer ?? undefined, reason: pend.reason ?? `approved ${pend.action}`,
+        order_id: pend.order_id, amount, ...(pend.line_id ? { line_id: pend.line_id } : {}),
+        reason: pend.reason ?? `approved ${pend.action}`,
       },
       ...(tool === 'payments_refund' && pend.ship_cents ? { ship_cents: pend.ship_cents } : {}),
     });

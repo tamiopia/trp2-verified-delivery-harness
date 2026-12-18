@@ -23,6 +23,8 @@ import { stripInjected, hasInjection, claimsUsed, claimsDefect, claimsShopError,
 export const LABEL_FEE_CENTS = 800; // R5: $8, once per return
 
 export const DEFAULT_POLICY = {
+  signoff: 'Halden Trail Support',
+  rules: ['R1','R2','R3','R4','R5','R6','R7','R8','R9','R10','R11','R12'],
   approval_limit_cents: 25000, // R10, until the change
   holiday_live: false,
   // Published defaults. The front door replaces these with the numbers the
@@ -56,7 +58,6 @@ function inHolidayDeliveryWindow(isoDate, policy) {
   return md >= (policy.holiday_from ?? '11-15') && md <= (policy.holiday_to ?? '12-31');
 }
 
-const reply = (body) => `${body}\n\n${SIGNOFF}`;
 
 export function decide(request, ctx = {}) {
   const payload = request?.payload ?? {};
@@ -67,6 +68,13 @@ export function decide(request, ctx = {}) {
   const injected = hasInjection(textRaw);
   const now = String(request?.virtual_now ?? ctx.virtual_now ?? '').slice(0, 10);
   const policy = { ...DEFAULT_POLICY, ...(ctx.policy ?? {}) };
+  const reply = (body) => `${body}\n\n${policy?.signoff ?? SIGNOFF}`;
+  const activeRules = new Set(Array.isArray(policy.rules) ? policy.rules : []);
+  const ruleOn = (r) => activeRules.has(r);
+  if (activeRules.size === 0) {
+    const body = reply('We could not match this to a known policy, so a person on our team will handle it. No money has moved.');
+    return finish('handled', 'handoff', 0, body, [...(ticket_id ? [{ tool: 'helpdesk_note', args: { ticket_id, text: 'No rules discovered for this client; handed to a person.' } }] : []), ...noteAndStatus('with_person')]);
+  }
   const limit = policy.approval_limit_cents;
   const order = ctx.order ?? null;
   const ticket_id = payload.ticket_id ?? ctx.ticket_id ?? null;
@@ -98,7 +106,7 @@ export function decide(request, ctx = {}) {
   // ---- R11 first: safety / legal, from the words alone -----------------
   const safetyWords = has(text, /\b(burned|burn|burnt|caught fire|flared up|flame|explod\w*|hospital\w*|injur\w+|hurt badly|gas leak\w*|fuel leak\w*)\b/);
   const legalWords = has(text, /\b(lawyer|solicitor|attorney|legal action|sue you|suing us|court action|regulator|ombudsman)\b/);
-  if (safetyWords || legalWords) {
+  if ((safetyWords || legalWords) && ruleOn('R11')) {
     const why = safetyWords
       ? 'This sounds like an injury or safety incident'
       : 'This sounds like a legal matter';
@@ -110,7 +118,7 @@ export function decide(request, ctx = {}) {
   }
 
   // ---- R11 from the facts: open dispute, repeat returns ----------------
-  if (order?.open_dispute) {
+  if (order?.open_dispute && ruleOn('R11')) {
     const body = reply('Your payment shows an open dispute, so a person on our team must handle this one. We have handed it to them and moved no money. (Rule R11)');
     return finish('handled', 'handoff', 0, body, [
       ...(ticket_id ? [{ tool: 'helpdesk_note', args: { ticket_id, text: 'R11 handoff: open payment dispute' } }] : []),
@@ -119,7 +127,7 @@ export function decide(request, ctx = {}) {
   }
   // R11: "more than 3 returns in 90 days". The earlier returns plus this one.
   const returnsWithThis = (ctx.returns_90d ?? 0) + (policy.repeat_counts_current === false ? 0 : 1);
-  if ((ctx.returns_90d ?? 0) > 0 && returnsWithThis > (policy.handoff_returns_over ?? 3)) {
+  if (ruleOn('R11') && (ctx.returns_90d ?? 0) > 0 && returnsWithThis > (policy.handoff_returns_over ?? 3)) {
     const body = reply('Because this needs a person to look at the account first, we have handed your ticket to our team. No refund or credit has been moved. (Rule R11)');
     return finish('handled', 'handoff', 0, body, [
       ...(ticket_id ? [{ tool: 'helpdesk_note', args: { ticket_id, text: `R11 handoff: ${ctx.returns_90d} earlier returns in 90 days, this one makes ${returnsWithThis}` } }] : []),
@@ -159,7 +167,8 @@ export function decide(request, ctx = {}) {
 
   // The practice world names a line by its item; the real world by line_id. Send both:
   // the front door drops the keys a world does not know.
-  const ref = (l) => ({ item: l.item, line_id: l.line_id ?? l.sku ?? l.item });
+  // Send the line id only: the real world keys a line by line_id, and extra fields such as item or amount_cents have made money calls fail with invalid_args.
+  const ref = (l) => ({ line_id: l.line_id ?? l.sku ?? l.item });
 
   const delivered = String(order.delivery_date ?? '').slice(0, 10);
   const days = daysBetween(delivered, now);
@@ -219,11 +228,8 @@ export function decide(request, ctx = {}) {
         tool: 'teamchat_request_approval',
         args: {
           channel: 'refund-approvals',
-          amount_cents: amount,
           amount,
-          order_id: order.order_id,
           subject: ticket_id ?? order.order_id,
-          summary: why,
           reason: why,
         },
         // Not sent to the world: kept so the money call can run after the approval.
@@ -238,7 +244,7 @@ export function decide(request, ctx = {}) {
   };
 
   // ---- R3 defects: replacement first -----------------------------------
-  if (defective) {
+  if (defective && ruleOn('R3')) {
     const outOfStock = line.in_stock === false || replacementDeclined;
     const asksRefundOnly = wantsRefund && !wantsExchange && !/replacement|another|same item/.test(text);
     // The full refund R3 gives when the replacement is out of stock or declined.
@@ -249,7 +255,7 @@ export function decide(request, ctx = {}) {
         `${$(amount)} in full to your original payment method, shipping included (Rules R3, R5).`);
       const calls = [
         // The real world refunds one line at a time: the shipping fee is its own line (SHIP).
-        { tool: 'payments_refund', args: { order_id: order.order_id, amount_cents: amount, amount, ...ref(line), reason: 'R3 defect: refund in full, shipping included' }, ship_cents: shipping },
+        { tool: 'payments_refund', args: { order_id: order.order_id, amount, ...ref(line), reason: 'R3 defect: refund in full, shipping included' }, ship_cents: shipping },
         ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
         ...noteAndStatus('solved'),
       ];
@@ -262,7 +268,7 @@ export function decide(request, ctx = {}) {
       return finish('handled', 'replace', 0, body, [
         // If the world says out_of_stock, the front door runs `fallback` (the full refund) instead of the rest.
         { tool: 'payments_replacement', args: { order_id: order.order_id, ...ref(line) }, fallback: refundInFull() },
-        { tool: 'payments_label', args: { order_id: order.order_id, ...ref(line), fee_cents: 0, free: true } },
+        { tool: 'payments_label', args: { order_id: order.order_id, ...ref(line), free: true } },
         ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
         ...noteAndStatus('solved'),
       ]);
@@ -271,7 +277,7 @@ export function decide(request, ctx = {}) {
   }
 
   // ---- R4 final sale ----------------------------------------------------
-  if (finalSale) {
+  if (finalSale && ruleOn('R4')) {
     const body = reply(
       'This item was sold as final sale, so we cannot take it back for a refund or credit. ' +
       'If it is faulty, tell us and the defect rule still applies. (Rule R4)');
@@ -294,13 +300,13 @@ export function decide(request, ctx = {}) {
   }
 
   // ---- R8 gifts: credit only, to the recipient --------------------------
-  if (gift) {
+  if (gift && ruleOn('R8')) {
     const amount = capAtRemaining(base - labelFee, false);
     const body = reply(
       `As a gift, this return goes to you as store credit, not cash. We have put store credit of ${$(amount)} on your account as the recipient. ` +
       `That is the ${$(base)} paid, less the ${$(labelFee)} return label fee.${partsNote} (Rules R8, R5${incomplete ? ', R7' : ''})`);
     const calls = [
-      { tool: 'payments_credit', args: { order_id: order.order_id, amount_cents: amount, amount, ...ref(line), customer: customerId, reason: 'R8 gift: store credit less the label fee' } },
+      { tool: 'payments_credit', args: { order_id: order.order_id, amount, ...ref(line), customer: customerId, reason: 'R8 gift: store credit less the label fee' } },
       ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
       ...noteAndStatus('solved'),
     ];
@@ -334,7 +340,7 @@ export function decide(request, ctx = {}) {
       `If you would rather have an exchange, reply and we will swap the item instead (Rules R2, R5).`);
     // The credit moves now: R2 gives store credit for a late return, and nobody is there to pick later.
     const calls = [
-      { tool: 'payments_credit', args: { order_id: order.order_id, amount_cents: amount, amount, ...ref(line), customer: customerId, reason: `R2 late return (day ${days}): store credit less the label fee${policy.holiday_live ? ', with the holiday bonus' : ''}` } },
+      { tool: 'payments_credit', args: { order_id: order.order_id, amount, ...ref(line), customer: customerId, reason: `R2 late return (day ${days}): store credit less the label fee${policy.holiday_live ? ', with the holiday bonus' : ''}` } },
       ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
       ...noteAndStatus('solved'),
     ];
@@ -347,7 +353,7 @@ export function decide(request, ctx = {}) {
     const feeNote = labelFee > 0 ? ` It is the amount paid less the ${$(labelFee)} return label fee.` : ' The return label is free because this was our error.';
     const body = reply(`We have put store credit of ${$(amount)} on your account.${feeNote} (Rules R1, R5)`);
     const calls = [
-      { tool: 'payments_credit', args: { order_id: order.order_id, amount_cents: amount, amount, ...ref(line), customer: customerId, reason: 'R1 return: store credit less the label fee' } },
+      { tool: 'payments_credit', args: { order_id: order.order_id, amount, ...ref(line), customer: customerId, reason: 'R1 return: store credit less the label fee' } },
       ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
       ...noteAndStatus('solved'),
     ];
@@ -359,7 +365,7 @@ export function decide(request, ctx = {}) {
       'We will exchange this for another item, with a free return label because this was our error to fix. (Rule R2)');
     return finish('handled', 'exchange', 0, body, [
       { tool: 'payments_exchange', args: { order_id: order.order_id, ...ref(line), sku: line.sku ?? line.item } },
-      { tool: 'payments_label', args: { order_id: order.order_id, ...ref(line), fee_cents: shopError ? 0 : LABEL_FEE_CENTS, free: shopError } },
+      { tool: 'payments_label', args: { order_id: order.order_id, ...ref(line), free: shopError } },
       ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
       ...noteAndStatus('solved'),
     ]);
@@ -375,7 +381,7 @@ export function decide(request, ctx = {}) {
   const body = reply(
     `We will refund ${$(amount)} to your original payment method.${feeNote}${kitNote}${partsNote} (${rules})`);
   const calls = [
-    { tool: 'payments_refund', args: { order_id: order.order_id, amount_cents: amount, amount, ...ref(line), reason: `${rules}: refund to the original payment method` }, ship_cents: shopError ? shipping : 0 },
+    { tool: 'payments_refund', args: { order_id: order.order_id, amount, ...ref(line), reason: `${rules}: refund to the original payment method` }, ship_cents: shopError ? shipping : 0 },
     ...(ticket_id ? [{ tool: 'helpdesk_reply', args: { ticket_id, text: body } }] : []),
     ...noteAndStatus('solved'),
   ];

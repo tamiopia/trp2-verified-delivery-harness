@@ -18,16 +18,18 @@ Each claim names the file that backs it. A claim with no file is not made.
 
 ## Known gaps (disclosed, not hidden)
 
-1. **No builder stage for a new client yet.** The desk brain is hand-written
-   for Halden Trail from the published policy. Friday's client is unknown.
-   The mold and discovery shape are built to carry it; the code-writing
-   stage is not. This is the biggest Friday risk.
+1. **Builder stage now exists.** `harness/builder.mjs` writes a per-product
+   brain (`data/<product_id>/brain.mjs`) from the learned mold, and `deliver`
+   uses it with a fallback to the shared brain. The mold is written by
+   `harness/mold.mjs`. The brain still reuses the shared decision logic, so a
+   client with rules outside R1-R12 needs new rule code; that is the remaining
+   Friday risk.
 2. **No remote product repository yet.** A local git repo exists and the
    release commit is in it. There is no remote yet, so `REPO_URL` is still
    the placeholder until you create the repo and push.
-3. **No container image.** The door binds `$PORT` when `HARNESS_PORT` is
-   unset, which is the sandbox shape. The image itself, and model-gateway
-   wiring, are Friday work.
+3. **No container image needed this week.** The mentor confirmed there is no
+   sandbox evaluation. The door still binds `$PORT` when `HARNESS_PORT` is
+   unset, which keeps the sandbox shape available if it is later required.
 4. **Discovery questions are a fixed Halden list.** The tool names now
    adapt (`view`/`ask_person` or `world_brief`/`world_ask`) and the numbers
    are read from the answers. A new client still needs questions built

@@ -47,6 +47,20 @@ function buildPage() {
   const relay = readJsonl(RELAY_LOG);
   const ledger = readJsonl(LEDGER);
   const deliveries = ledger.filter((e) => e.kind === 'delivery');
+
+  // Discovery conversations: one file per product.
+  let convFiles = [];
+  try {
+    convFiles = fs.readdirSync(path.join(ROOT, 'data'))
+      .filter((f) => /^prod-.*-conversations\.json$/.test(f))
+      .sort();
+  } catch { convFiles = []; }
+  const conversations = convFiles.map((f) => {
+    try {
+      const d = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
+      return { file: f, tool: d.tool, list: Array.isArray(d.conversations) ? d.conversations : [] };
+    } catch { return { file: f, tool: null, list: [] }; }
+  });
   const lastDelivery = new Map();
   for (const d of deliveries) lastDelivery.set(d.request_id, d);
 
@@ -150,6 +164,33 @@ function buildPage() {
   <h1>Sim Hours relay progress</h1>
   <div class="meta">Page built ${esc(local(now.toISOString()))} · <b>auto-refresh every 3 s</b> · last relay item: ${esc(local(latest))} (${esc(latest || 'none')}) · ledger deliveries handled: ${okCount}</div>
   ${runCards || '<div class="card">No relay items yet. Start the harness with SIMHOURS_RELAY_KEY and press a Sim Hours button.</div>'}
+
+  <h2>Ledger deliveries (latest 60)</h2>
+  <table>
+    <thead><tr><th>Time</th><th>Request</th><th>Status</th><th>Action</th><th>Amount (cents)</th><th>ms</th><th>Why</th></tr></thead>
+    <tbody>
+${deliveries.slice().reverse().slice(0, 60).map((d) => `<tr>
+      <td class="t">${esc(local(d.at))}</td>
+      <td>${esc(d.request_id)}</td>
+      <td><span class="b ${d.status === 'handled' ? 'ok' : 'info'}">${esc(d.status)}</span></td>
+      <td>${esc(d.action || '-')}</td>
+      <td>${esc(d.amount_cents ?? 0)}</td>
+      <td>${esc(d.ms ?? '')}</td>
+      <td class="d">${esc((d.why || '').slice(0, 200))}</td>
+    </tr>`).join('\n') || '<tr><td colspan="7">No deliveries yet.</td></tr>'}
+    </tbody>
+  </table>
+
+  <h2>Discovery conversations</h2>
+  ${conversations.map((c) => `<div class="card">
+    <div class="row"><b>${esc(c.file)}</b><span class="muted">${esc(c.tool || '')} · ${c.list.length} questions</span></div>
+    ${c.list.map((q) => `<div style="margin:8px 0;border-top:1px solid #eef1f5;padding-top:6px;">
+      <div class="muted"><b>${esc(q.person || '')}</b></div>
+      <div><b>Q:</b> ${esc(q.question || '')}</div>
+      <div><b>A:</b> ${esc(q.answer || '')}</div>
+    </div>`).join('') || '<div class="muted">No questions.</div>'}
+  </div>`).join('\n') || '<div class="card">No conversation files yet.</div>'}
+
   <table>
     <thead><tr><th>Time (local)</th><th>Kind</th><th>Tool</th><th>Ticket / order</th><th>State</th><th>Details</th></tr></thead>
     <tbody>

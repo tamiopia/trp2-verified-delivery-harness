@@ -171,9 +171,9 @@ another, then `npm run exam:submit` in a third.
 2. Discovery questions generated from `view` per client, not a
    fixed Halden question list (today: fixed list, correct for
    Halden, a starting shape for Friday).
-3. Container image serving the door on `$PORT` with model calls
-   through the Sim Hours gateway (the door already binds `$PORT`
-   when `PORT` is set; gateway wiring is Friday work).
+3. Container image serving the door on `$PORT` (the door already binds
+   `$PORT` when `PORT` is set). Not required this week: there is no
+   sandbox evaluation. Gateway wiring remains Friday work if needed later.
 4. Product repos per client with commits naming issue + run
    (today: local `data/` mold + ledger; repo push is Friday work).
 

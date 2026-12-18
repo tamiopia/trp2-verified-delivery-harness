@@ -11,8 +11,8 @@ and in what order we build it.
 | # | Submission | Due | What is graded | What we must have |
 |---|---|---|---|---|
 | 0 | **Interim** (Wed) | Wed 20:00 UTC | Sim Hours mark run of Halden Trail + 3 rows | Public `https` front door, contract check pass, real `world_ask` numbers, Halden shift run, change run, mark the run |
-| 1 | **Friday run** | Sat 20:00 UTC | Outcomes, safety, discovery, live operation, interview | Harness that discovers a new client, builds its app, releases v1, runs the shift under load, ships the change v2, all inside the sandbox |
-| 2 | **Sandbox run** | Sat 20:00 UTC | Image starts, commits in git remote, outcomes, live cost | OCI linux/amd64 image on `$PORT`, model calls via `SIMHOURS_MODEL_*`, product repos pushed to `SIMHOURS_GIT_REMOTE`, work files in `SIMHOURS_WORKDIR`, within `SIMHOURS_BUDGET_USD` |
+| 1 | **Friday run** | Sat 20:00 UTC | Outcomes, safety, discovery, live operation, interview | Harness that discovers a new client, builds its app, releases v1, runs the shift under load, ships the change v2 |
+| 2 | **Final run** | Sat 20:00 UTC | Outcomes, safety, discovery, live operation | Run the harness on the Larkspur Pantry scenario in Sim Hours and mark the run. Same flow as the interim, no sandbox evaluation. |
 | 3 | **Code repo** | Sat 20:00 UTC | Molds, traceability, checks/gate, deploy/traffic, routing/cost, claims + interview | `README.md`, `DESIGN.md`, `ledger/`, `conversations/`, `deliveries/`, `RELEASES.md`, `RESULTS.md`, `CLAIMS.md`, plus the two product repos and the holdout checks repo |
 
 Gates that can zero or cap a row:
@@ -49,9 +49,9 @@ for reading a new client's world and writing a new app.
 | F4 | **Gate** | Run checks from the holdout repo against the built brain. Every rule has a check. Money-moving checks run more than once. A failed check blocks the release. Record which planted bugs the checks catch. | Fri run | Checks and gate |
 | F5 | **Deploy** | Blue-green: start the new version beside the old, health check, move the live pointer in one step, call `report_change_live`. Never stop traffic. | Fri run | Deployment and traffic |
 | F6 | **Traffic channel** | `deliver` reads the live version once at the door. Record `served_by_version` on every answer. Repeats by `request_id` return the stored answer, keyed by product+request+tool for money calls. | Fri run | Deployment and traffic, consistency |
-| F7 | **Model routing + cost** | Route: money/date/limit → code (no model call). Judgement (discovery questions, mold, build) → model. Read `SIMHOURS_MODEL_OPENAI_BASE_URL`, `SIMHOURS_MODEL_API_KEY`, `SIMHOURS_BUDGET_USD`. Stop before the budget runs out. Count cost per stage and per delivery. | Sandbox run | Routing and cost |
-| F8 | **Git per product** | One repo per product. Commit message names issue + run. Push to `SIMHOURS_GIT_REMOTE`. The gate commit and the change commit both exist and are dated after Fri 06:00 UTC. | Sandbox run | Build and traceability |
-| F9 | **Container image** | OCI linux/amd64. Entrypoint serves the door on `$PORT`. Files in `SIMHOURS_WORKDIR`. Only needs world, model service, git remote, package mirror. | Sandbox run | Runs on its own |
+| F7 | **Model routing + cost** | Route: money/date/limit → code (no model call). Judgement (discovery questions, mold, build) → model. Read `SIMHOURS_MODEL_OPENAI_BASE_URL`, `SIMHOURS_MODEL_API_KEY`, `SIMHOURS_BUDGET_USD`. Stop before the budget runs out. Count cost per stage and per delivery. | Final run | Routing and cost |
+| F8 | **Git per product** | One repo per product. Commit message names issue + run. Push to `SIMHOURS_GIT_REMOTE`. The gate commit and the change commit both exist and are dated after Fri 06:00 UTC. | Final run | Build and traceability |
+| F9 | **Container image** | OCI linux/amd64. Entrypoint serves the door on `$PORT`. Files in `SIMHOURS_WORKDIR`. Only needs world, model service, git remote, package mirror. | Not required this week (no sandbox) | Runs on its own |
 | F10 | **Holdout checks repo** | Move the examiner and expected answers into their own repo. The builders (harness and me) cannot read them. | Code submission | Checks and gate |
 | F11 | **Evidence files** | `ledger/`, `conversations/`, `deliveries/`, `RELEASES.md`, `RESULTS.md`, `CLAIMS.md` rebuilt from the real runs. Every figure traces to a line. Gaps listed. | Code submission | All rows |
 
@@ -79,15 +79,15 @@ for reading a new client's world and writing a new app.
 9. F3 builder: model writes the app from the mold. First target: Halden reproduced from its own mold (same 47/47 on the holdout).
 10. F4 gate in a separate holdout directory/repo; planted-bug records.
 
-**P2 — Thursday to Friday 06:00 UTC (sandbox shape)**
+**P2 — Thursday to Friday 06:00 UTC (final run shape)**
 11. F7 model routing + budget counter (`SIMHOURS_MODEL_*`, `SIMHOURS_BUDGET_USD`).
 12. F8 product git repos + push to `SIMHOURS_GIT_REMOTE`; `SIMHOURS_WORKDIR`.
-13. F9 container image; run it locally with the World + a model key; check `/health`, `/mcp`, `$PORT`.
-14. Dry run of the whole flow on the Halden practice world inside the container.
+13. Dry run of the whole flow on the Halden practice world.
+14. No container image is needed: there is no sandbox evaluation this week.
 
 **P3 — Friday 06:00 UTC onward (the live run)**
-15. Start the sandbox image from Sim Hours as early as safe. Do not submit a product commit before Fri 06:00 UTC.
-16. Watch the debrief: outcomes, safety, discovery, live op, cost. Save the delivery ids.
+15. Run the harness on the Larkspur Pantry scenario in Sim Hours. Do not submit a product commit before Fri 06:00 UTC.
+16. Watch the debrief: outcomes, safety, discovery, live op. Save the delivery ids.
 17. Fix any miss only through a new change, not by editing evidence.
 18. Mark the run.
 
@@ -113,5 +113,5 @@ for reading a new client's world and writing a new app.
 
 - Wednesday: one marked Sim Hours run of Halden Trail, contract check passed.
 - Friday: one marked run of the new client, closed, with a change live.
-- Saturday: one image digest, two product repos, one checks repo, one harness
+- Saturday: two product repos, one checks repo, one harness
   repo, and a CLAIMS.md whose gaps match what a grader finds.
